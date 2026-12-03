@@ -1,0 +1,10 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+.dev.vars
+.wrangler/
+.vercel/
+node_modules/
+*.local.json
+resume-workspace*.json

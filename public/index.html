@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <title>简历云端工作台</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Auth Gate (Empty Shell: Zero personal data in HTML) -->
+  <section id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-badge">GitHub 私有仓库同步 · 空壳安全版</div>
+      <h1 class="auth-title">登录简历工作台</h1>
+      <p class="auth-sub">网页本身不含任何个人资料。登录后从你的私有 GitHub 仓库读取简历，每次保存自动生成 Git 版本历史。</p>
+
+      <div class="auth-mode-tabs">
+        <button type="button" class="mode-tab active" id="tabProxyMode">密码登录（云端代理）</button>
+        <button type="button" class="mode-tab" id="tabDirectMode">GitHub 令牌直连</button>
+      </div>
+
+      <!-- Mode 1: Proxy + Password -->
+      <form id="proxyLoginForm">
+        <div class="field-group">
+          <label class="field-label" for="proxyPassword">访问密码</label>
+          <input id="proxyPassword" class="field-input" type="password" autocomplete="current-password" placeholder="输入你设置的 APP_PASSWORD" required />
+        </div>
+        <label class="check-row">
+          <input id="proxyRemember" type="checkbox" checked />
+          <span>在此设备保持登录 7 天（HttpOnly Cookie）</span>
+        </label>
+        <button type="submit" class="auth-submit" id="btnProxyLogin">登录并拉取最新简历</button>
+      </form>
+
+      <!-- Mode 2: Direct GitHub PAT (Zero-backend fallback) -->
+      <form id="directLoginForm" class="hidden">
+        <div class="field-group">
+          <label class="field-label" for="directRepo">私有仓库（owner/repo）</label>
+          <input id="directRepo" class="field-input" type="text" placeholder="例如：username/resume-vault" required />
+        </div>
+        <div class="field-row-2">
+          <div class="field-group">
+            <label class="field-label" for="directBranch">分支</label>
+            <input id="directBranch" class="field-input" type="text" value="main" required />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="directPath">数据文件路径</label>
+            <input id="directPath" class="field-input" type="text" value="resume-workspace.json" required />
+          </div>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="directToken">GitHub Fine-grained PAT</label>
+          <input id="directToken" class="field-input" type="password" autocomplete="off" placeholder="github_pat_...（仅需该私有仓库 Contents 读写权限）" required />
+        </div>
+        <label class="check-row">
+          <input id="directRemember" type="checkbox" />
+          <span>在本浏览器记住令牌（公共电脑请勿勾选）</span>
+        </label>
+        <button type="submit" class="auth-submit" id="btnDirectLogin">连接私有仓库</button>
+      </form>
+
+      <div id="authAlert" class="auth-alert hidden"></div>
+
+      <div class="auth-foot">
+        建议部署在 Cloudflare Pages 或 Vercel 并配置环境变量启用「云端代理」：跨设备只需输入密码，且国内/公司网络也能通过边缘节点稳定读写 GitHub 私有仓库。
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Authenticated Workspace -->
+  <div id="appShell" class="hidden">
+    <div class="chrome-header">
+      <div class="cloud-bar">
+        <div class="cloud-bar-group">
+          <span class="cloud-brand">简历云端工作台</span>
+          <span id="repoBadge" class="repo-badge"></span>
+          <span id="syncPill" class="sync-pill synced">已同步</span>
+        </div>
+        <div class="cloud-bar-group">
+          <label class="auto-sync-toggle" title="停止输入 12 秒后自动提交一个 Git 同步版本">
+            <input id="autoSyncCheck" type="checkbox" checked />
+            <span>自动同步</span>
+          </label>
+          <button type="button" class="cloud-btn primary" id="btnSyncNow" title="立即提交当前修改到 GitHub（Cmd/Ctrl + S）">立即同步</button>
+          <button type="button" class="cloud-btn" id="btnPullLatest" title="从 GitHub 拉取其他设备的最新更改">拉取最新</button>
+          <button type="button" class="cloud-btn" id="btnHistory" title="查看 Git 提交历史并可回滚">历史版本</button>
+          <button type="button" class="cloud-btn" id="btnLogout" title="退出并清除本机内存数据">退出登录</button>
+        </div>
+      </div>
+
+      <div class="version-bar" id="versionBar">
+        <div class="version-tabs" id="versionTabs"></div>
+        <div class="topbar-group">
+          <button type="button" class="btn" id="btnDuplicate" title="基于当前简历复制出一个新的定制存档">+ 复制为新存档</button>
+          <button type="button" class="btn" id="btnRename">重命名</button>
+          <button type="button" class="btn btn-danger" id="btnDeleteVer">删除此存档</button>
+        </div>
+      </div>
+
+      <div class="topbar" id="editorToolbar">
+        <div class="topbar-group">
+          <span id="pageStatus" class="pill">计算页数中...</span>
+        </div>
+        <div class="topbar-group">
+          <label class="slider-wrap" title="调整当前版本正文字号">
+            字号 <input id="fontSlider" type="range" min="7.4" max="9.2" step="0.05" value="8.35" />
+            <span id="fontVal">8.35pt</span>
+          </label>
+          <label class="slider-wrap" title="调整当前版本行距">
+            行距 <input id="lhSlider" type="range" min="1.20" max="1.50" step="0.02" value="1.36" />
+            <span id="lhVal">1.36</span>
+          </label>
+          <button type="button" class="btn" id="btnCompact" title="一键紧凑以压进单页">一键紧凑</button>
+          <button type="button" class="btn" id="btnStandard" title="恢复标准字号">标准字号</button>
+          <button type="button" class="btn" id="btnPreview">预览纯洁版</button>
+          <button type="button" class="btn" id="btnExportJson" title="导出当前版本为标准简历 JSON">导出当前 JSON</button>
+          <button type="button" class="btn" id="btnBackupAll" title="导出全部版本存档为一个 JSON 备份">备份全版本</button>
+          <button type="button" class="btn" id="btnImportJson" title="导入单版 JSON 新建存档，或导入全版本备份">导入 JSON</button>
+          <button type="button" class="btn btn-primary" id="btnPrint">打印 / 导出 PDF</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="historyPreviewBanner" class="history-preview-banner hidden">
+      <span id="historyPreviewLabel">正在预览历史提交</span>
+      <button type="button" class="btn btn-primary" id="btnRestoreSnapshot">恢复此历史版本</button>
+      <button type="button" class="btn" id="btnExitSnapshot">返回当前编辑版</button>
+    </div>
+
+    <div id="hintBar" class="hint-bar">
+      <span>直接点击页面文字即可修改；悬停板块/经历右侧可增删、移动或隐藏；按 Cmd/Ctrl + S 可随时推送到 GitHub。</span>
+      <span id="hiddenSecChips"></span>
+    </div>
+
+    <!-- Empty Repo Initialization Panel -->
+    <div id="initPanel" class="init-panel hidden">
+      <h2>私有仓库已连通，尚未找到简历数据文件</h2>
+      <p id="initPanelDesc">当前仓库中还没有 <code>resume-workspace.json</code>。你可以直接导入本机导出的多版本简历备份 JSON，或从空白模板开始初始化首次提交。</p>
+      <div class="init-actions">
+        <button type="button" class="btn btn-primary" id="btnInitImport">导入本地简历 JSON 并初始化</button>
+        <button type="button" class="btn" id="btnInitBlank">从空白模板开始</button>
+      </div>
+    </div>
+
+    <input type="file" id="jsonFileInput" accept=".json,application/json" class="hidden" />
+    <input type="file" id="photoFileInput" accept="image/*" class="hidden" />
+
+    <main id="canvasWrap" class="canvas">
+      <div class="page-shell" id="pageShell">
+        <article class="page" id="resumePage"></article>
+      </div>
+    </main>
+  </div>
+
+  <!-- Git Version History Drawer -->
+  <div id="historyDrawerBackdrop" class="drawer-backdrop hidden">
+    <aside class="drawer">
+      <div class="drawer-head">
+        <h3>Git 提交历史（版本回溯）</h3>
+        <button type="button" class="btn" id="btnCloseHistory">关闭</button>
+      </div>
+      <div id="historyList" class="drawer-body"></div>
+    </aside>
+  </div>
+
+  <!-- Conflict Resolution Modal -->
+  <div id="conflictModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <h3>检测到多设备同步冲突</h3>
+      <p>你在当前设备修改期间，另一台设备已经向私有 GitHub 仓库提交了更新。为避免覆盖，请选择处理方式：</p>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="btnConflictExport">先导出本地 JSON 备份</button>
+        <button type="button" class="btn btn-primary" id="btnConflictPull">拉取远端最新版</button>
+        <button type="button" class="btn btn-danger" id="btnConflictForce">用当前版本覆盖远端</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
