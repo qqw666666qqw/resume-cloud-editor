@@ -325,14 +325,21 @@ class ProxyAdapter {
 class DirectGitHubAdapter {
   constructor({ repo, branch, filePath, token }) {
     this.mode = "direct";
-    const [owner, repoName] = repo.trim().split("/").map((s) => s.trim());
+    const stripWrappers = (v) => String(v || "").trim().replace(/^[`"'“”‘’]+|[`"'“”‘’]+$/g, "").trim();
+    const cleanRepo = stripWrappers(repo).replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/^\/+|\/+$/g, "");
+    const [owner, repoName] = cleanRepo.split("/").map((s) => s.trim());
     if (!owner || !repoName) throw new Error("仓库格式应为 owner/repo");
     this.owner = owner;
     this.repo = repoName;
     this.repoLabel = `${owner}/${repoName}`;
-    this.branch = (branch || "main").trim();
-    this.filePath = (filePath || "resume-workspace.json").replace(/^\/+/, "").trim();
-    this.token = token.trim();
+    this.branch = stripWrappers(branch || "main") || "main";
+    this.filePath = stripWrappers(filePath || "resume-workspace.json").replace(/^\/+/, "") || "resume-workspace.json";
+    const cleanToken = stripWrappers(token).replace(/^Bearer\s+/i, "").trim();
+    if (!cleanToken) throw new Error("请输入 GitHub 个人访问令牌（PAT）。");
+    if (!/^[\x21-\x7E]+$/.test(cleanToken)) {
+      throw new Error("GitHub 令牌包含中文、空格或非法字符。请填入 GitHub 生成的纯英文令牌（通常以 github_pat_ 或 ghp_ 开头），不要填自定义中文密码。");
+    }
+    this.token = cleanToken;
   }
 
   encodePath() {
